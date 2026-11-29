@@ -15,6 +15,7 @@ import 'package:budget/pages/homePage/homePageBudgets.dart';
 import 'package:budget/pages/homePage/homePageUpcomingTransactions.dart';
 import 'package:budget/pages/homePage/homePageAllSpendingSummary.dart';
 import 'package:budget/pages/editHomePage.dart';
+import 'package:budget/pages/ai_assistant_page.dart';
 import 'package:budget/pages/settingsPage.dart';
 import 'package:budget/pages/homePage/homePageCreditDebts.dart';
 import 'package:budget/struct/settings.dart';
@@ -273,17 +274,34 @@ class HomePageState extends State<HomePage> with TickerProviderStateMixin {
                                 ),
                               )
                             : SizedBox.shrink(),
-                        Tooltip(
-                          message: "edit-home".tr(),
-                          child: IconButton(
-                            padding: EdgeInsetsDirectional.all(15),
-                            onPressed: () {
-                              pushRoute(context, EditHomePage());
-                            },
-                            icon: Icon(appStateSettings["outlinedIcons"]
-                                ? Icons.more_vert_outlined
-                                : Icons.more_vert_rounded),
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Tooltip(
+                              message: "Asisten AI",
+                              child: IconButton(
+                                padding: EdgeInsetsDirectional.all(15),
+                                onPressed: () {
+                                  pushRoute(context, AiAssistantPage());
+                                },
+                                icon: Icon(appStateSettings["outlinedIcons"]
+                                    ? Icons.auto_awesome_outlined
+                                    : Icons.auto_awesome_rounded),
+                              ),
+                            ),
+                            Tooltip(
+                              message: "edit-home".tr(),
+                              child: IconButton(
+                                padding: EdgeInsetsDirectional.all(15),
+                                onPressed: () {
+                                  pushRoute(context, EditHomePage());
+                                },
+                                icon: Icon(appStateSettings["outlinedIcons"]
+                                    ? Icons.more_vert_outlined
+                                    : Icons.more_vert_rounded),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
