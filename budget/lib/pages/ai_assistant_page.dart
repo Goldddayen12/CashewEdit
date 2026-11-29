@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:budget/database/tables.dart';
@@ -17,8 +18,12 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   final ScrollController _scrollController = ScrollController();
   final List<_ChatMessage> _messages = [];
 
+  static const String _defaultModel = 'openrouter/free';
+
   String _apiKey = '';
+  String _selectedModel = _defaultModel;
   bool _isLoading = false;
+  String _loadingStatus = 'Sedang menganalisis...';
 
   final List<String> _quickPrompts = [
     'Ringkasan pengeluaran bulan ini',
@@ -30,11 +35,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   @override
   void initState() {
     super.initState();
-    _loadApiKey();
+    _loadSettings();
     _messages.add(
       _ChatMessage(
         text:
-            'Halo! Aku asisten keuangan Cashew-mu. Tanyakan apa saja soal pengeluaran bulan ini, kategori paling boros, atau tips menabung!',
+            'Halo! Aku asisten keuangan Cashew-mu (via OpenRouter). Tanyakan apa saja soal pengeluaran bulan ini, kategori paling boros, atau tips menabung!',
         isUser: false,
       ),
     );
@@ -47,46 +52,74 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     super.dispose();
   }
 
-  Future<void> _loadApiKey() async {
+  Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
-      _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _apiKey = prefs.getString('openrouter_api_key') ?? '';
+      final savedModel = prefs.getString('openrouter_model') ?? '';
+      _selectedModel = savedModel.isEmpty ? _defaultModel : savedModel;
     });
   }
 
-  Future<void> _saveApiKey(String key) async {
+  Future<void> _saveSettings(String key, String model) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('gemini_api_key', key.trim());
+    final cleanKey = key.trim();
+    final cleanModel = model.trim().isEmpty ? _defaultModel : model.trim();
+    await prefs.setString('openrouter_api_key', cleanKey);
+    await prefs.setString('openrouter_model', cleanModel);
     setState(() {
-      _apiKey = key.trim();
+      _apiKey = cleanKey;
+      _selectedModel = cleanModel;
     });
   }
 
   void _showApiKeyDialog() {
     final keyController = TextEditingController(text: _apiKey);
+    final modelController = TextEditingController(text: _selectedModel);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Setel Gemini API Key'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Dapatkan API Key gratis dari Google AI Studio (aistudio.google.com), lalu tempel di bawah ini:',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: keyController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                hintText: 'AIzaSy...',
-                border: OutlineInputBorder(),
-                isDense: true,
+        title: const Text('Pengaturan OpenRouter'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Tempel API Key dari OpenRouter (openrouter.ai > Keys):',
+                style: TextStyle(fontSize: 13),
               ),
-            ),
-          ],
+              const SizedBox(height: 8),
+              TextField(
+                controller: keyController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  hintText: 'sk-or-v1-...',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Model AI Gratis (default: openrouter/free):',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: modelController,
+                decoration: const InputDecoration(
+                  hintText: 'openrouter/free',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Tips: Gunakan openrouter/free agar otomatis memilih model gratis tercepat yang tersedia.',
+                style: TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -95,10 +128,10 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
           ),
           FilledButton(
             onPressed: () {
-              _saveApiKey(keyController.text);
+              _saveSettings(keyController.text, modelController.text);
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('API Key tersimpan!')),
+                const SnackBar(content: Text('Pengaturan OpenRouter tersimpan!')),
               );
             },
             child: const Text('Simpan'),
@@ -219,12 +252,13 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     setState(() {
       _messages.add(_ChatMessage(text: question, isUser: true));
       _isLoading = true;
+      _loadingStatus = 'Sedang menganalisis...';
     });
     _scrollToBottom();
 
     try {
       final financialData = await _buildFinancialContext();
-      final reply = await _callGeminiApi(question, financialData);
+      final reply = await _callOpenRouterWithFallback(question, financialData);
       if (!mounted) return;
       setState(() {
         _messages.add(_ChatMessage(text: reply, isUser: false));
@@ -234,7 +268,8 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       setState(() {
         _messages.add(
           _ChatMessage(
-            text: 'Gagal terhubung ke Gemini: $e',
+            text:
+                'Koneksi terputus saat menghubungi OpenRouter. Pastikan internet stabil lalu coba lagi.',
             isUser: false,
           ),
         );
@@ -249,10 +284,47 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     }
   }
 
-  Future<String> _callGeminiApi(String question, String financialData) async {
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$_apiKey',
-    );
+  Future<String> _callOpenRouterWithFallback(
+      String question, String financialData) async {
+    final models = <String>{
+      _selectedModel,
+      'openrouter/free',
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'google/gemma-3-27b-it:free',
+    }.toList();
+
+    String lastError = 'Server sedang sibuk. Silakan coba beberapa saat lagi.';
+
+    for (int i = 0; i < models.length; i++) {
+      final model = models[i];
+      try {
+        final result = await _callOpenRouterApi(question, financialData, model);
+        if (!result.isRetryable) {
+          return result.message;
+        }
+        lastError = result.message;
+        if (i < models.length - 1 && mounted) {
+          setState(() {
+            _loadingStatus = 'Mencoba jalur model gratis lainnya...';
+          });
+          await Future.delayed(const Duration(seconds: 1));
+        }
+      } on SocketException {
+        return 'Tidak ada koneksi internet atau jaringan terputus. Coba periksa sinyalmu.';
+      } on HttpException {
+        lastError =
+            'Koneksi ke server terputus di tengah jalan. Silakan kirim ulang pesanmu.';
+      } on TimeoutException {
+        lastError =
+            'Waktu koneksi habis (timeout). Server sedang lambat, silakan coba lagi.';
+      }
+    }
+    return lastError;
+  }
+
+  Future<_ApiResponse> _callOpenRouterApi(
+      String question, String financialData, String model) async {
+    final uri = Uri.parse('https://openrouter.ai/api/v1/chat/completions');
 
     final systemPrompt = '''
 Kamu adalah asisten keuangan pribadi di dalam aplikasi pencatat keuangan Cashew.
@@ -265,46 +337,65 @@ $financialData
 ''';
 
     final body = {
-      'systemInstruction': {
-        'parts': [
-          {'text': systemPrompt}
-        ]
-      },
-      'contents': [
-        {
-          'role': 'user',
-          'parts': [
-            {'text': question}
-          ]
-        }
+      'model': model,
+      'messages': [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': question},
       ],
-      'generationConfig': {
-        'temperature': 0.6,
-        'maxOutputTokens': 800,
-      }
+      'temperature': 0.6,
+      'max_tokens': 800,
     };
 
     final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 20);
     try {
       final request = await client.postUrl(uri);
       request.headers.set(
         HttpHeaders.contentTypeHeader,
         'application/json; charset=utf-8',
       );
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_apiKey');
+      request.headers.set('HTTP-Referer', 'https://github.com/cashew-app');
+      request.headers.set('X-Title', 'Cashew AI Assistant');
       request.add(utf8.encode(jsonEncode(body)));
 
-      final response = await request.close();
+      final response =
+          await request.close().timeout(const Duration(seconds: 35));
       final responseBody = await response.transform(utf8.decoder).join();
       final decoded = jsonDecode(responseBody);
 
       if (response.statusCode != 200) {
-        final errMsg = decoded['error']?['message'] ?? 'HTTP ${response.statusCode}';
-        return 'Error API: $errMsg';
+        final errMsg =
+            (decoded['error']?['message'] ?? 'HTTP ${response.statusCode}')
+                .toString();
+        if (response.statusCode == 401) {
+          return _ApiResponse(
+            message:
+                'OpenRouter API Key tidak valid. Ketuk ikon kunci di kanan atas untuk memeriksa ulang.',
+            isRetryable: false,
+          );
+        }
+        final isRetryable = response.statusCode == 429 ||
+            response.statusCode == 404 ||
+            response.statusCode >= 500;
+        return _ApiResponse(
+          message: 'Error OpenRouter ($model): $errMsg',
+          isRetryable: isRetryable,
+        );
       }
 
-      final text =
-          decoded['candidates']?[0]?['content']?['parts']?[0]?['text'];
-      return (text ?? 'Maaf, tidak ada jawaban dari AI.').toString().trim();
+      final text = decoded['choices']?[0]?['message']?['content'];
+      final cleanText = (text ?? '').toString().trim();
+      if (cleanText.isEmpty) {
+        return _ApiResponse(
+          message: 'Model mengembalikan respons kosong.',
+          isRetryable: true,
+        );
+      }
+      return _ApiResponse(
+        message: cleanText,
+        isRetryable: false,
+      );
     } finally {
       client.close();
     }
@@ -331,7 +422,7 @@ $financialData
         title: const Text('Asisten AI Keuangan'),
         actions: [
           IconButton(
-            tooltip: 'Setel API Key',
+            tooltip: 'Pengaturan OpenRouter',
             icon: Icon(
               _apiKey.isEmpty ? Icons.key_off_rounded : Icons.key_rounded,
               color: _apiKey.isEmpty ? colorScheme.error : null,
@@ -345,7 +436,7 @@ $financialData
           if (_apiKey.isEmpty)
             MaterialBanner(
               content: const Text(
-                'Gemini API Key belum diatur. Ketuk tombol di kanan untuk memasukkan kunci.',
+                'OpenRouter API Key belum diatur. Ketuk tombol di kanan untuk memasukkan kunci (sk-or-v1-...).',
                 style: TextStyle(fontSize: 12),
               ),
               actions: [
@@ -362,14 +453,27 @@ $financialData
               itemCount: _messages.length + (_isLoading ? 1 : 0),
               itemBuilder: (context, index) {
                 if (_isLoading && index == _messages.length) {
-                  return const Align(
+                  return Align(
                     alignment: Alignment.centerLeft,
                     child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            _loadingStatus,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -473,4 +577,11 @@ class _ChatMessage {
   final bool isUser;
 
   _ChatMessage({required this.text, required this.isUser});
+}
+
+class _ApiResponse {
+  final String message;
+  final bool isRetryable;
+
+  _ApiResponse({required this.message, required this.isRetryable});
 }
