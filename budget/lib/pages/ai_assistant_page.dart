@@ -251,7 +251,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   Future<String> _callGeminiApi(String question, String financialData) async {
     final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_apiKey',
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=$_apiKey',
     );
 
     final systemPrompt = '''
