@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:budget/functions.dart';
 import 'package:budget/pages/accountsPage.dart';
 import 'package:budget/pages/autoTransactionsPageEmail.dart';
@@ -43,6 +44,7 @@ bool allowDangerousDebugFlags = kDebugMode;
 
 void main() async {
   captureLogs(() async {
+    timeDilation = 0.4;
     WidgetsFlutterBinding.ensureInitialized();
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
