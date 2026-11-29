@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:budget/database/tables.dart';
 import 'package:budget/struct/databaseGlobal.dart';
+import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,26 +24,75 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   String _apiKey = '';
   String _selectedModel = _defaultModel;
   bool _isLoading = false;
-  String _loadingStatus = 'Sedang menganalisis...';
+  String _loadingStatus = '';
+  bool _didInitGreeting = false;
 
-  final List<String> _quickPrompts = [
-    'Ringkasan pengeluaran bulan ini',
-    'Kategori pengeluaran paling boros',
-    'Tips menekan pengeluaran bulan ini',
-    'Simulasi target nabung beli barang',
-  ];
+  bool get _isIndonesian =>
+      context.locale.languageCode.toLowerCase() == 'id';
+
+  List<String> _getQuickPrompts(bool isId) {
+    if (isId) {
+      return const [
+        'Ringkasan pengeluaran bulan ini',
+        'Kategori pengeluaran paling boros',
+        'Tips menekan pengeluaran bulan ini',
+        'Simulasi target nabung beli barang',
+      ];
+    }
+    return const [
+      'Summary of this month\'s spending',
+      'Highest spending categories',
+      'Tips to reduce expenses this month',
+      'Savings goal simulation',
+    ];
+  }
+
+  String _resolveLanguageName(String langCode) {
+    const names = {
+      'id': 'Indonesian',
+      'en': 'English',
+      'ms': 'Malay',
+      'es': 'Spanish',
+      'fr': 'French',
+      'de': 'German',
+      'ja': 'Japanese',
+      'ko': 'Korean',
+      'zh': 'Chinese',
+      'ar': 'Arabic',
+      'pt': 'Portuguese',
+      'ru': 'Russian',
+      'hi': 'Hindi',
+      'th': 'Thai',
+      'vi': 'Vietnamese',
+      'tr': 'Turkish',
+      'it': 'Italian',
+      'nl': 'Dutch',
+      'pl': 'Polish',
+      'uk': 'Ukrainian',
+    };
+    return names[langCode.toLowerCase()] ?? langCode;
+  }
 
   @override
   void initState() {
     super.initState();
     _loadSettings();
-    _messages.add(
-      _ChatMessage(
-        text:
-            'Halo! Aku asisten keuangan Cashew-mu (via OpenRouter). Tanyakan apa saja soal pengeluaran bulan ini, kategori paling boros, atau tips menabung!',
-        isUser: false,
-      ),
-    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_didInitGreeting) {
+      _didInitGreeting = true;
+      _messages.add(
+        _ChatMessage(
+          text: _isIndonesian
+              ? 'Halo! Aku asisten keuangan Cashew-mu (via OpenRouter). Tanyakan apa saja soal pengeluaran bulan ini, kategori paling boros, atau tips menabung!'
+              : 'Hi! I am your Cashew AI financial assistant (via OpenRouter). Ask me anything about this month\'s spending, top expense categories, or saving tips!',
+          isUser: false,
+        ),
+      );
+    }
   }
 
   @override
@@ -54,6 +104,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _apiKey = prefs.getString('openrouter_api_key') ?? '';
       final savedModel = prefs.getString('openrouter_model') ?? '';
@@ -67,6 +118,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     final cleanModel = model.trim().isEmpty ? _defaultModel : model.trim();
     await prefs.setString('openrouter_api_key', cleanKey);
     await prefs.setString('openrouter_model', cleanModel);
+    if (!mounted) return;
     setState(() {
       _apiKey = cleanKey;
       _selectedModel = cleanModel;
@@ -74,20 +126,23 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   }
 
   void _showApiKeyDialog() {
+    final isId = _isIndonesian;
     final keyController = TextEditingController(text: _apiKey);
     final modelController = TextEditingController(text: _selectedModel);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Pengaturan OpenRouter'),
+        title: Text(isId ? 'Pengaturan OpenRouter' : 'OpenRouter Settings'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Tempel API Key dari OpenRouter (openrouter.ai > Keys):',
-                style: TextStyle(fontSize: 13),
+              Text(
+                isId
+                    ? 'Tempel API Key dari OpenRouter (openrouter.ai > Keys):'
+                    : 'Paste your API Key from OpenRouter (openrouter.ai > Keys):',
+                style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -100,9 +155,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text(
-                'Model AI Gratis (default: openrouter/free):',
-                style: TextStyle(fontSize: 13),
+              Text(
+                isId
+                    ? 'Model AI Gratis (default: openrouter/free):'
+                    : 'Free AI Model (default: openrouter/free):',
+                style: const TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -114,9 +171,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Tips: Gunakan openrouter/free agar otomatis memilih model gratis tercepat yang tersedia.',
-                style: TextStyle(fontSize: 11, color: Colors.grey),
+              Text(
+                isId
+                    ? 'Tips: Gunakan openrouter/free agar otomatis memilih model gratis tercepat yang tersedia.'
+                    : 'Tip: Use openrouter/free to automatically pick the fastest available free model.',
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
               ),
             ],
           ),
@@ -124,17 +183,23 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Batal'),
+            child: Text(isId ? 'Batal' : 'Cancel'),
           ),
           FilledButton(
             onPressed: () {
               _saveSettings(keyController.text, modelController.text);
               Navigator.pop(ctx);
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Pengaturan OpenRouter tersimpan!')),
+                SnackBar(
+                  content: Text(
+                    isId
+                        ? 'Pengaturan OpenRouter tersimpan!'
+                        : 'OpenRouter settings saved!',
+                  ),
+                ),
               );
             },
-            child: const Text('Simpan'),
+            child: Text(isId ? 'Simpan' : 'Save'),
           ),
         ],
       ),
@@ -186,7 +251,7 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       } else {
         totalExpense += absAmount;
         expenseList.add(t);
-        final catName = categoryMap[t.categoryFk] ?? 'Lainnya';
+        final catName = categoryMap[t.categoryFk] ?? 'Other';
         expenseByCategory[catName] =
             (expenseByCategory[catName] ?? 0) + absAmount;
       }
@@ -199,16 +264,16 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     final topTransactions = expenseList.take(10).toList();
 
     final buffer = StringBuffer();
-    buffer.writeln('Periode Data: Bulan ${now.month}/${now.year}');
-    buffer.writeln('Mata Uang Utama: $currency');
-    buffer.writeln('Total Pemasukan Bulan Ini: ${totalIncome.toStringAsFixed(0)}');
-    buffer.writeln('Total Pengeluaran Bulan Ini: ${totalExpense.toStringAsFixed(0)}');
+    buffer.writeln('Period: Month ${now.month}/${now.year}');
+    buffer.writeln('Primary Currency: $currency');
+    buffer.writeln('Total Income This Month: ${totalIncome.toStringAsFixed(0)}');
+    buffer.writeln('Total Expense This Month: ${totalExpense.toStringAsFixed(0)}');
     buffer.writeln(
-        'Selisih (Pemasukan - Pengeluaran): ${(totalIncome - totalExpense).toStringAsFixed(0)}');
+        'Net Balance (Income - Expense): ${(totalIncome - totalExpense).toStringAsFixed(0)}');
 
-    buffer.writeln('\nPengeluaran per Kategori (Terbesar ke Terkecil):');
+    buffer.writeln('\nExpenses by Category (Highest to Lowest):');
     if (sortedCategories.isEmpty) {
-      buffer.writeln('- Belum ada data pengeluaran bulan ini.');
+      buffer.writeln('- No expense data recorded this month.');
     } else {
       for (final entry in sortedCategories) {
         final pct = totalExpense > 0
@@ -220,17 +285,17 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
     }
 
     if (topTransactions.isNotEmpty) {
-      buffer.writeln('\n10 Transaksi Pengeluaran Terbesar Bulan Ini:');
+      buffer.writeln('\nTop 10 Largest Expense Transactions This Month:');
       for (final t in topTransactions) {
-        final catName = categoryMap[t.categoryFk] ?? 'Lainnya';
+        final catName = categoryMap[t.categoryFk] ?? 'Other';
         final title = t.name.isEmpty ? catName : t.name;
         buffer.writeln(
-            '- Tgl ${t.dateCreated.day}/${t.dateCreated.month}: $title [$catName] = ${t.amount.abs().toStringAsFixed(0)}');
+            '- Date ${t.dateCreated.day}/${t.dateCreated.month}: $title [$catName] = ${t.amount.abs().toStringAsFixed(0)}');
       }
     }
 
     if (activeGoals.isNotEmpty) {
-      buffer.writeln('\nTarget Tabungan (Goals) Aktif:');
+      buffer.writeln('\nActive Savings Goals:');
       for (final g in activeGoals) {
         buffer.writeln('- ${g.name}: Target ${g.amount.toStringAsFixed(0)}');
       }
@@ -248,17 +313,24 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       return;
     }
 
+    final langCode = context.locale.languageCode.toLowerCase();
+    final isId = langCode == 'id';
+
     _controller.clear();
     setState(() {
       _messages.add(_ChatMessage(text: question, isUser: true));
       _isLoading = true;
-      _loadingStatus = 'Sedang menganalisis...';
+      _loadingStatus = isId ? 'Sedang menganalisis...' : 'Analyzing...';
     });
     _scrollToBottom();
 
     try {
       final financialData = await _buildFinancialContext();
-      final reply = await _callOpenRouterWithFallback(question, financialData);
+      final reply = await _callOpenRouterWithFallback(
+        question,
+        financialData,
+        langCode,
+      );
       if (!mounted) return;
       setState(() {
         _messages.add(_ChatMessage(text: reply, isUser: false));
@@ -268,8 +340,9 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       setState(() {
         _messages.add(
           _ChatMessage(
-            text:
-                'Koneksi terputus saat menghubungi OpenRouter. Pastikan internet stabil lalu coba lagi.',
+            text: isId
+                ? 'Koneksi terputus saat menghubungi OpenRouter. Pastikan internet stabil lalu coba lagi.'
+                : 'Connection lost while contacting OpenRouter. Check your internet and try again.',
             isUser: false,
           ),
         );
@@ -285,7 +358,11 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
   }
 
   Future<String> _callOpenRouterWithFallback(
-      String question, String financialData) async {
+    String question,
+    String financialData,
+    String langCode,
+  ) async {
+    final isId = langCode == 'id';
     final models = <String>{
       _selectedModel,
       'openrouter/free',
@@ -293,46 +370,75 @@ class _AiAssistantPageState extends State<AiAssistantPage> {
       'google/gemma-3-27b-it:free',
     }.toList();
 
-    String lastError = 'Server sedang sibuk. Silakan coba beberapa saat lagi.';
+    String lastError = isId
+        ? 'Server sedang sibuk. Silakan coba beberapa saat lagi.'
+        : 'Server is busy. Please try again shortly.';
 
     for (int i = 0; i < models.length; i++) {
       final model = models[i];
       try {
-        final result = await _callOpenRouterApi(question, financialData, model);
+        final result = await _callOpenRouterApi(
+          question,
+          financialData,
+          model,
+          langCode,
+        );
         if (!result.isRetryable) {
           return result.message;
         }
         lastError = result.message;
         if (i < models.length - 1 && mounted) {
           setState(() {
-            _loadingStatus = 'Mencoba jalur model gratis lainnya...';
+            _loadingStatus = isId
+                ? 'Mencoba jalur model gratis lainnya...'
+                : 'Trying another free model route...';
           });
           await Future.delayed(const Duration(seconds: 1));
         }
       } on SocketException {
-        return 'Tidak ada koneksi internet atau jaringan terputus. Coba periksa sinyalmu.';
+        return isId
+            ? 'Tidak ada koneksi internet atau jaringan terputus. Coba periksa sinyalmu.'
+            : 'No internet connection or network dropped. Please check your signal.';
       } on HttpException {
-        lastError =
-            'Koneksi ke server terputus di tengah jalan. Silakan kirim ulang pesanmu.';
+        lastError = isId
+            ? 'Koneksi ke server terputus di tengah jalan. Silakan kirim ulang pesanmu.'
+            : 'Connection to server interrupted. Please resend your message.';
       } on TimeoutException {
-        lastError =
-            'Waktu koneksi habis (timeout). Server sedang lambat, silakan coba lagi.';
+        lastError = isId
+            ? 'Waktu koneksi habis (timeout). Server sedang lambat, silakan coba lagi.'
+            : 'Connection timed out. The server is slow, please try again.';
       }
     }
     return lastError;
   }
 
   Future<_ApiResponse> _callOpenRouterApi(
-      String question, String financialData, String model) async {
+    String question,
+    String financialData,
+    String model,
+    String langCode,
+  ) async {
+    final isId = langCode == 'id';
+    final targetLanguage = _resolveLanguageName(langCode);
     final uri = Uri.parse('https://openrouter.ai/api/v1/chat/completions');
 
-    final systemPrompt = '''
+    final systemPrompt = isId
+        ? '''
 Kamu adalah asisten keuangan pribadi di dalam aplikasi pencatat keuangan Cashew.
-Jawablah dalam bahasa Indonesia yang santai, jelas, ringkas, dan praktis.
+Jawablah dalam bahasa Indonesia yang santai, jelas, ringkas, dan praktis (kecuali pengguna secara eksplisit bertanya dalam bahasa lain).
 Gunakan data keuangan pengguna di bawah ini sebagai dasar jawaban. Format angka uang dengan rapi (misal Rp 150.000).
 Jika pengguna meminta tips menabung atau simulasi membeli sesuatu, berikan langkah konkret berdasarkan kategori pengeluaran terbesar mereka.
 
 DATA KEUANGAN PENGGUNA:
+$financialData
+'''
+        : '''
+You are a personal finance assistant inside the Cashew expense-tracking app.
+Respond in $targetLanguage (unless the user explicitly writes in another language) using a friendly, clear, concise, and practical tone.
+Base your answers on the user's financial data below. Format currency amounts cleanly according to the primary currency.
+If the user asks for saving tips or purchase simulations, provide actionable steps based on their highest spending categories.
+
+USER FINANCIAL DATA:
 $financialData
 ''';
 
@@ -370,8 +476,9 @@ $financialData
                 .toString();
         if (response.statusCode == 401) {
           return _ApiResponse(
-            message:
-                'OpenRouter API Key tidak valid. Ketuk ikon kunci di kanan atas untuk memeriksa ulang.',
+            message: isId
+                ? 'OpenRouter API Key tidak valid. Ketuk ikon kunci di kanan atas untuk memeriksa ulang.'
+                : 'Invalid OpenRouter API Key. Tap the key icon at the top right to check it.',
             isRetryable: false,
           );
         }
@@ -388,7 +495,9 @@ $financialData
       final cleanText = (text ?? '').toString().trim();
       if (cleanText.isEmpty) {
         return _ApiResponse(
-          message: 'Model mengembalikan respons kosong.',
+          message: isId
+              ? 'Model mengembalikan respons kosong.'
+              : 'Model returned an empty response.',
           isRetryable: true,
         );
       }
@@ -416,13 +525,15 @@ $financialData
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isId = _isIndonesian;
+    final quickPrompts = _getQuickPrompts(isId);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Asisten AI Keuangan'),
+        title: Text(isId ? 'Asisten AI Keuangan' : 'AI Financial Assistant'),
         actions: [
           IconButton(
-            tooltip: 'Pengaturan OpenRouter',
+            tooltip: isId ? 'Pengaturan OpenRouter' : 'OpenRouter Settings',
             icon: Icon(
               _apiKey.isEmpty ? Icons.key_off_rounded : Icons.key_rounded,
               color: _apiKey.isEmpty ? colorScheme.error : null,
@@ -435,14 +546,16 @@ $financialData
         children: [
           if (_apiKey.isEmpty)
             MaterialBanner(
-              content: const Text(
-                'OpenRouter API Key belum diatur. Ketuk tombol di kanan untuk memasukkan kunci (sk-or-v1-...).',
-                style: TextStyle(fontSize: 12),
+              content: Text(
+                isId
+                    ? 'OpenRouter API Key belum diatur. Ketuk tombol di kanan untuk memasukkan kunci (sk-or-v1-...).'
+                    : 'OpenRouter API Key is not set. Tap the button on the right to enter your key (sk-or-v1-...).',
+                style: const TextStyle(fontSize: 12),
               ),
               actions: [
                 TextButton(
                   onPressed: _showApiKeyDialog,
-                  child: const Text('Atur Key'),
+                  child: Text(isId ? 'Atur Key' : 'Set Key'),
                 ),
               ],
             ),
@@ -518,16 +631,16 @@ $financialData
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: _quickPrompts.length,
+              itemCount: quickPrompts.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 return ActionChip(
                   label: Text(
-                    _quickPrompts[index],
+                    quickPrompts[index],
                     style: const TextStyle(fontSize: 12),
                   ),
                   onPressed:
-                      _isLoading ? null : () => _sendMessage(_quickPrompts[index]),
+                      _isLoading ? null : () => _sendMessage(quickPrompts[index]),
                 );
               },
             ),
@@ -545,7 +658,9 @@ $financialData
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendMessage(),
                       decoration: InputDecoration(
-                        hintText: 'Tanya pengeluaran atau tips nabung...',
+                        hintText: isId
+                            ? 'Tanya pengeluaran atau tips nabung...'
+                            : 'Ask about spending or saving tips...',
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                         ),
